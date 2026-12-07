@@ -14,6 +14,8 @@ const PRICE_BOUNDS = {
   'ZS=F':  { min: 4,     max: 30    }, // Soybeans $/bu after mult 0.01 applied
   'GC=F':  { min: 500,   max: 15000 }, // Gold $/oz
   'NG=F':  { min: 0.5,   max: 50    }, // Nat Gas $/MMBtu
+  'ALI=F': { min: 1000,  max: 6000  }, // Aluminum $/mt (CME)
+  'HRC=F': { min: 300,   max: 2000  }, // US Midwest HRC steel $/short ton (CME)
 };
 
 const SYMBOLS = [
@@ -23,13 +25,13 @@ const SYMBOLS = [
   { yf: 'ZS=F',  stooq: 'zs.f',    name: 'Soybeans',    unit: '/bu',    mult: 0.01, dp: 2 }, // CBOT quotes in cents/bu
   { yf: 'GC=F',  stooq: 'gc.f',    name: 'Gold',        unit: '/oz',    mult: 1,    dp: 0, metalKey: 'gold' },
   { yf: 'NG=F',  stooq: 'ng.f',    name: 'Nat Gas',     unit: '/MMBtu', mult: 1,    dp: 3 },
+  { yf: 'HRC=F',                    name: 'HRC Steel',   unit: '/st',    mult: 1,    dp: 0 },
+  { yf: 'ALI=F',                    name: 'Aluminum',    unit: '/mt',    mult: 1,    dp: 0 },
 ];
 
 // No liquid free futures feed for these -- static reference baseline (updated Sep 2026)
 const STATIC_REF = [
-  { label: 'HRC Steel', unit: '/st', price: 680, change: '--', up: null, live: false, src: 'static', static_as_of: '2026-09', quality: 'reference', note: 'US Midwest HRC Steel — no free live feed available. Reference: ~$680/ton (Sep 2026). Verify with Steel Market Update or Platts.' },
-  { name: 'Aluminum',     unit: '/mt',  price: 2450,  change: '--', up: null, last_updated: '2026-09', static_as_of: '2026-09' },
-  { name: 'Nickel',       unit: '/mt',  price: 15800, change: '--', up: null, last_updated: '2026-09', static_as_of: '2026-09' },
+  { name: 'Nickel',      unit: '/mt',  price: 15800, change: '--', up: null, last_updated: '2026-09', static_as_of: '2026-09' },
   { name: 'Lithium Carb', unit: '/mt',  price: 10500, change: '--', up: null, last_updated: '2026-09', static_as_of: '2026-09' },
   { name: 'Rare Earth',   unit: '/kg',  price: 168,   change: '--', up: null, last_updated: '2026-09', static_as_of: '2026-09' },
   { name: 'NdFeB Magnet', unit: '/kg',  price: 88,    change: '--', up: null, last_updated: '2026-09', static_as_of: '2026-09' },
@@ -244,9 +246,20 @@ async function fetchTicker(cfg) {
 export async function GET() {
   // Fetch all tickers concurrently; unavailable tickers return a degraded row (never dropped)
   const results = await Promise.all(SYMBOLS.map(cfg => fetchTicker(cfg)));
-  const live = results.filter(Boolean);
+  // HRC steel and aluminum are live when Yahoo answers; otherwise fall back to a labeled reference value.
+  const FUTURES_FALLBACK = {
+    'HRC Steel': { price: 680,  note: 'US Midwest HRC steel. Live CME feed unavailable, showing reference ~$680/ton (Sep 2026). Verify with Steel Market Update or Platts.' },
+    'Aluminum':  { price: 2450, note: 'Live CME feed unavailable, showing reference value (Sep 2026).' },
+  };
+  const live = results.filter(Boolean).map(r => {
+    const fb = FUTURES_FALLBACK[r.name];
+    if (fb && r.price == null) {
+      return { name: r.name, unit: r.unit, price: fmt(fb.price, 0), change: '--', up: null, live: false, src: 'static', static_as_of: '2026-09', quality: 'reference', note: fb.note };
+    }
+    return r;
+  });
 
-  const ref = STATIC_REF.map(r => ({
+  const ref =STATIC_REF.map(r => ({
     name: r.label || r.name,
     unit: r.unit,
     price: fmt(r.price, 0),

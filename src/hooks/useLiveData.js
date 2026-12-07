@@ -22,11 +22,12 @@ export function useLiveData() {
   const [fxData,      setFxData]      = useState(null)
   const [commodities, setCommodities] = useState(null)
   const [apiErrCount, setApiErrCount] = useState(0)
-  const [metalsTs,    setMetalsTs]    = useState(() =>
-    new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-  )
+  // Empty on first render so server and client markup match (React #418);
+  // filled in on mount, once the browser's own clock is available.
+  const [metalsTs,    setMetalsTs]    = useState('')
 
   useEffect(() => {
+    setMetalsTs(new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }))
     function loadAll() {
       fetch('/api/news')
         .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() })

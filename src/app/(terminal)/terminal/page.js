@@ -2019,7 +2019,7 @@ export default function Dashboard() {
                       <div className="flex items-center gap-1.5">
                         {survVessels.isLive
                           ? <span className="text-[8px] text-emerald-400 font-bold flex items-center gap-1"><div className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse"/>LIVE AIS</span>
-                          : <span className="text-[8px] text-amber-400 font-bold">SIM</span>
+                          : <span className="text-[8px] text-amber-400 font-bold" title="No live AIS feed is connected. Vessel positions and counts shown here are simulated from typical traffic patterns, not real ships.">SIMULATED</span>
                         }
                         <span className="text-[9px] text-cyan-400">{survVessels.totalVessels} vessels</span>
                       </div>

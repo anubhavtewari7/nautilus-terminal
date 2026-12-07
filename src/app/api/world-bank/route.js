@@ -146,6 +146,18 @@ async function fetchYahooMonthly(ticker, months = 24) {
       series.push({ date: dateStr, value: v })
     }
 
+    // Yahoo's monthly bars can be stamped at a month boundary, so the previous
+    // month's bar lands in the same label as the current one. When two
+    // consecutive points share a label, move the earlier one back a month.
+    for (let i = series.length - 2; i >= 0; i--) {
+      if (series[i].date === series[i + 1].date) {
+        const [y, m] = series[i].date.split('-').map(Number)
+        const py = m === 1 ? y - 1 : y
+        const pm = m === 1 ? 12 : m - 1
+        series[i].date = `${py}-${String(pm).padStart(2, '0')}`
+      }
+    }
+
     return series.sort((a, b) => a.date.localeCompare(b.date))
   } catch {
     return null

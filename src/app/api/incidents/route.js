@@ -112,6 +112,73 @@ function buildIncidentRisks(aggregates, updatedAt) {
 }
 
 // --------------------------------------------------------------------------
+// GDELT DOC 2.0 article search -- second live tier. The GEO endpoint is
+// frequently unavailable; the DOC endpoint is more reliable. We pull recent
+// conflict/unrest headlines and bucket them into supply-chain regions by
+// keyword, then rate each region by headline volume.
+// --------------------------------------------------------------------------
+const REGION_KEYWORDS = {
+  ukraine:     /ukrain|kyiv|kharkiv|odesa|donetsk|black sea/i,
+  red_sea:     /red sea|houthi|yemen|bab el|aden\b/i,
+  taiwan:      /taiwan|taipei|taiwan strait/i,
+  myanmar:     /myanmar|burma|rohingya/i,
+  drc:         /congo|kivu|goma|m23|kinshasa/i,
+  middle_east: /israel|gaza|lebanon|hezbollah|iran|syria|iraq|hormuz|tehran/i,
+  mexico:      /mexico|cartel|sinaloa|michoac/i,
+  ethiopia:    /ethiopia|tigray|somalia|eritrea|djibouti/i,
+  nigeria:     /nigeria|niger delta|lagos/i,
+  bangladesh:  /bangladesh|dhaka/i,
+  pakistan:    /pakistan|afghanistan|taliban|karachi/i,
+  venezuela:   /venezuela|colombia|caracas|eln\b/i,
+  sudan:       /sudan|khartoum|sahel|mali\b|niger\b|burkina/i,
+  china_coast: /south china sea|spratly|paracel|philippines.*china/i,
+  caucasus:    /armenia|azerbaijan|georgia.*(russia|protest)|caucasus/i,
+}
+
+async function fetchGdeltDocIncidents() {
+  const q = encodeURIComponent('(war OR conflict OR attack OR protest OR strike OR blockade OR sanctions OR unrest) sourcelang:english')
+  const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${q}&mode=artlist&maxrecords=250&format=json&timespan=3d&sort=datedesc`
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NautilusTerminal/2.0)', Accept: 'application/json' },
+    signal: AbortSignal.timeout(10000),
+    next: { revalidate: 3600 },
+  })
+  if (!res.ok) throw new Error(`GDELT DOC ${res.status}`)
+  const json = await res.json()
+  const articles = json.articles || []
+  if (articles.length === 0) throw new Error('GDELT DOC returned no articles')
+
+  const updatedAt = new Date().toISOString()
+  const out = []
+  for (const region of SC_REGIONS) {
+    const re = REGION_KEYWORDS[region.id]
+    if (!re) continue
+    const hits = articles.filter(a => re.test(a.title || ''))
+    if (hits.length < 2) continue
+    const severity = hits.length >= 12 ? 'HIGH' : region.baseRisk
+    const intensity = hits.length >= 25 ? 'Extreme' : hits.length >= 12 ? 'High' : hits.length >= 5 ? 'Moderate' : 'Low'
+    out.push({
+      id: `acled_${region.id}`,
+      title: `${intensity} Instability -- ${region.label}`,
+      type: 'Risk',
+      category: 'Geopolitical Incident',
+      severity,
+      lat: parseFloat(((region.minLat + region.maxLat) / 2).toFixed(2)),
+      lng: parseFloat(((region.minLng + region.maxLng) / 2).toFixed(2)),
+      desc: `${hits.length} conflict/unrest headlines in the last 3 days mentioning ${region.label}` +
+            (hits[0]?.title ? ` (latest: "${hits[0].title.slice(0, 110)}")` : '') +
+            `. Supply chain exposure: ${region.commodity}.`,
+      mitigation: `Monitor procurement and logistics from ${region.label}. Review force majeure clauses with suppliers. Check carrier/insurance war-risk status for affected corridors.`,
+      source: 'GDELT DOC (live headlines)',
+      articleCount: hits.length,
+      updated: updatedAt,
+    })
+  }
+  if (out.length === 0) throw new Error('No GDELT DOC headlines matched supply-chain regions')
+  return out.sort((a, b) => b.articleCount - a.articleCount)
+}
+
+// --------------------------------------------------------------------------
 // Hardcoded baseline -- runs when GDELT is unavailable.
 // Supply-chain-specific context that pure news volume can't provide.
 // --------------------------------------------------------------------------
@@ -175,9 +242,15 @@ export async function GET() {
       source = 'GDELT Project (live)'
 
     } catch (gdeltErr) {
-      console.info('[/api/incidents] GDELT unavailable, using baseline:', gdeltErr.message)
-      incidents = FALLBACK_INCIDENTS
-      source    = 'Baseline (GDELT unavailable)'
+      console.info('[/api/incidents] GDELT GEO unavailable, trying GDELT DOC:', gdeltErr.message)
+      try {
+        incidents = await fetchGdeltDocIncidents()
+        source    = 'GDELT Project (live)'
+      } catch (docErr) {
+        console.info('[/api/incidents] GDELT DOC unavailable, using baseline:', docErr.message)
+        incidents = FALLBACK_INCIDENTS
+        source    = 'Baseline (GDELT unavailable)'
+      }
     }
 
     const isFallback = incidents === FALLBACK_INCIDENTS
