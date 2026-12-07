@@ -1,15 +1,16 @@
 'use client'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 
 export default function CookieBanner() {
-  const [visible, setVisible] = useState(() => {
-    if (typeof window === 'undefined') return false
+  // Start hidden so server and client markup match; read localStorage after mount.
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
     try {
-      return !localStorage.getItem('cookie_consent')
+      setVisible(!localStorage.getItem('cookie_consent'))
     } catch {
-      return true
+      setVisible(true)
     }
-  })
+  }, [])
 
   const accept = () => {
     try { localStorage.setItem('cookie_consent', 'accepted') } catch {}
