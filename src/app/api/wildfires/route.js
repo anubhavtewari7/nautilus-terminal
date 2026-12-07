@@ -135,12 +135,17 @@ export async function GET() {
 
     const res = await fetch(FIRMS_CSV_URL, {
       headers: { 'User-Agent': 'NAUTILUS-Terminal/1.0' },
-      next: { revalidate: 1800 }
+      // The global CSV is far larger than Next's data cache limit, so don't route it through the cache.
+      cache: 'no-store',
+      signal: AbortSignal.timeout(25000),
     })
     if (!res.ok) throw new Error(`FIRMS ${res.status}`)
 
     const text     = await res.text()
     const hotspots = parseFIRMSCsv(text)
+    // An empty or malformed body (HTML error page, truncated download) must not be
+    // presented, or cached, as "no fires anywhere".
+    if (hotspots.length === 0) throw new Error('FIRMS returned no parseable hotspots')
     const counts   = classifyHotspots(hotspots)
     const updatedAt = new Date().toISOString()
     const risks    = buildRisks(counts, updatedAt)
@@ -160,6 +165,10 @@ export async function GET() {
 
   } catch (err) {
     console.error('[/api/wildfires]', err.message)
+    // Serve the last good snapshot (flagged stale) rather than an empty panel.
+    if (_cache) {
+      return NextResponse.json({ ..._cache, stale: true, error: 'Live refresh failed; showing last good snapshot' })
+    }
     return NextResponse.json({
       risks: [],
       totalHotspots: 0,

@@ -98,7 +98,11 @@ function buildKeywords(query, countries) {
 async function fetchNewsAPI(countries, query) {
   if (!NEWS_API_KEY) { console.warn('[/api/intel] NEWS_API_KEY not set, using GDELT fallback'); return [] }
   const { commodityWords, countryTerms } = buildKeywords(query, countries)
-  const commodityTerms = commodityWords.length ? `(${commodityWords.join(' OR ')})` : ''
+  // Multi-word queries match the exact phrase or all words together, not any single word
+  // ("neodymium OR magnets" pulled in unrelated stories about fridge magnets and politics).
+  const commodityTerms = commodityWords.length >= 2
+    ? `("${commodityWords.join(' ')}" OR (${commodityWords.join(' AND ')}))`
+    : commodityWords.length ? `(${commodityWords[0]})` : ''
   const countryQ       = countryTerms.length   ? `(${countryTerms.join(' OR ')})`   : ''
   const queryParts = [commodityTerms, countryQ].filter(Boolean)
   if (!queryParts.length) return []
@@ -114,7 +118,14 @@ async function fetchNewsAPI(countries, query) {
     if (!res.ok) return []
     const data = await res.json()
     if (data.status !== 'ok') return []
-    return (data.articles || []).map(a => ({
+    // Prefer articles that actually mention the commodity in the title or summary.
+    const all = (data.articles || []).filter(a => a.title && a.title !== '[Removed]')
+    const words = commodityWords.map(w => w.toLowerCase())
+    const relevant = all.filter(a => {
+      const text = `${a.title} ${a.description || ''}`.toLowerCase()
+      return words.some(w => text.includes(w))
+    })
+    return (relevant.length >= 2 ? relevant : all).map(a => ({
       title: a.title,
       url: a.url,
       source: a.source?.name || 'NewsAPI',
