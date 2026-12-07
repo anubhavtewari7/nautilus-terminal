@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 30
 
 // --------------------------------------------------------------------------
 // GDELT GEO 2.0 API -- free, no API key, updated every 15 minutes.
@@ -207,7 +208,19 @@ export async function GET() {
 
     let incidents, source
 
+    // GDELT rate-limits to roughly one request per 5 seconds, so firing GEO and DOC back to
+    // back made the second one fail. Try the more reliable DOC endpoint first, retry once.
+    let docFirst = null
+    try { docFirst = await fetchGdeltDocIncidents() } catch {
+      await new Promise(r => setTimeout(r, 5500))
+      try { docFirst = await fetchGdeltDocIncidents() } catch { docFirst = null }
+    }
+
     try {
+      if (docFirst) {
+        incidents = docFirst
+        source    = 'GDELT Project (live)'
+      } else {
       // GDELT GEO 2.0 -- try two query strategies.
       // Strategy A: CAMEO theme codes (precise, may fail on some API versions)
       // Strategy B: Plain keyword terms (broader, more reliable fallback)
@@ -240,17 +253,12 @@ export async function GET() {
 
       if (incidents.length === 0) throw new Error('No GDELT incidents in supply-chain regions')
       source = 'GDELT Project (live)'
+      }
 
     } catch (gdeltErr) {
-      console.info('[/api/incidents] GDELT GEO unavailable, trying GDELT DOC:', gdeltErr.message)
-      try {
-        incidents = await fetchGdeltDocIncidents()
-        source    = 'GDELT Project (live)'
-      } catch (docErr) {
-        console.info('[/api/incidents] GDELT DOC unavailable, using baseline:', docErr.message)
-        incidents = FALLBACK_INCIDENTS
-        source    = 'Baseline (GDELT unavailable)'
-      }
+      console.info('[/api/incidents] GDELT unavailable, using baseline:', gdeltErr.message)
+      incidents = FALLBACK_INCIDENTS
+      source    = 'Baseline (GDELT unavailable)'
     }
 
     const isFallback = incidents === FALLBACK_INCIDENTS

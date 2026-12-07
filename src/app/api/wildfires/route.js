@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 
 export const dynamic = 'force-dynamic'
+// The global FIRMS CSV is tens of MB; the default serverless timeout is too short to download it reliably.
+export const maxDuration = 60
 
 // --------------------------------------------------------------------------
 // NASA FIRMS -- Active Fire / Hotspot Data (no API key required for public CSV)
