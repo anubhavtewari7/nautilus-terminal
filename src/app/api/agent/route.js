@@ -15,7 +15,7 @@ import { toolSpecs, runTool } from '@/lib/agent-tools'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
 const MAX_STEPS = 6
 const MAX_HISTORY = 20
 
