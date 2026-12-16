@@ -27,6 +27,7 @@ import Link from 'next/link'
 import NautilusLogo from '@/components/NautilusLogo'
 import GuidedTour from '@/components/GuidedTour'
 import ErrorBoundary from '@/components/ErrorBoundary'
+import AgentPanel from '@/components/AgentPanel'
 import { getLandedCostDefaults } from '@/lib/procurement-costs'
 import {
   HUB_UTC_OFFSETS, hubDayStatus,
@@ -1040,6 +1041,10 @@ export default function Dashboard() {
 
       {/* ── MAIN CONTENT ── */}
       <div className="flex flex-1 overflow-hidden p-2 lg:p-4 gap-2 lg:gap-4 flex-col lg:flex-row">
+
+        <ErrorBoundary label="Assistant">
+          <AgentPanel />
+        </ErrorBoundary>
 
         {/* ── MODALS ── */}
         <ErrorBoundary label="Tools">
