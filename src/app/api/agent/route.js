@@ -130,6 +130,8 @@ export async function POST(req) {
     })
   } catch (err) {
     console.error('[NAUTILUS] Agent error:', err)
-    return NextResponse.json({ error: 'Assistant failed. Please retry.', steps }, { status: 502 })
+    // Model errors are safe to surface (status + short message; the key is never in them).
+    const detail = String(err?.message || '').slice(0, 300)
+    return NextResponse.json({ error: 'Assistant failed. Please retry.', detail, steps }, { status: 502 })
   }
 }
