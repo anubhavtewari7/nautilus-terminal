@@ -61,13 +61,14 @@ export default function AgentPanel() {
         <button
           onClick={() => setOpen(true)}
           aria-label="Open NAUTILUS Assistant"
-          className="fixed bottom-4 right-4 z-[60] rounded-full border border-sky-400/40 bg-slate-900/90 px-4 py-2 text-xs font-mono text-sky-300 shadow-lg backdrop-blur hover:bg-slate-800"
+          className="fixed bottom-6 right-6 z-[60] flex items-center gap-2 rounded-full bg-sky-400 px-5 py-3 text-sm font-bold text-slate-950 shadow-[0_0_24px_rgba(56,189,248,0.6)] ring-2 ring-sky-200/60 transition hover:scale-105 hover:bg-sky-300"
         >
+          <span aria-hidden="true" className="inline-block h-2 w-2 animate-pulse rounded-full bg-slate-950" />
           ASK NAUTILUS
         </button>
       )}
       {open && (
-        <div className="fixed bottom-4 right-4 z-[60] flex h-[32rem] max-h-[80vh] w-[22rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-white/10 bg-slate-950/95 shadow-2xl backdrop-blur">
+        <div className="fixed bottom-6 right-6 z-[60] flex h-[32rem] max-h-[80vh] w-[22rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-white/10 bg-slate-950/95 shadow-2xl backdrop-blur">
           <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
             <span className="font-mono text-xs text-sky-300">NAUTILUS ASSISTANT</span>
             <button onClick={() => setOpen(false)} aria-label="Close assistant" className="text-slate-400 hover:text-white">

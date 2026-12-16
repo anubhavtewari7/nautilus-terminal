@@ -4,7 +4,8 @@
 //   1. send conversation + tool list to the model
 //   2. if it asks for a tool, run it and append the result
 //   3. repeat until it answers in plain text
-// Requires env var ANTHROPIC_API_KEY (Vercel -> Settings -> Environment Variables).
+// Model: Google Gemini (free tier works). Requires env var GEMINI_API_KEY
+// (key from aistudio.google.com). Optional: GEMINI_MODEL.
 // ============================================================
 
 import { NextResponse } from 'next/server'
@@ -14,7 +15,7 @@ import { toolSpecs, runTool } from '@/lib/agent-tools'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-const MODEL = process.env.AGENT_MODEL || 'claude-sonnet-5-5'
+const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
 const MAX_STEPS = 6
 const MAX_HISTORY = 20
 
@@ -29,17 +30,33 @@ Rules:
 - Be concise: lead with the answer, then the key numbers. Short paragraphs or a short list. No filler.
 - You cannot place orders, send RFQs or change anything. If asked, point the user to the terminal feature.`
 
-async function callModel(messages) {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': process.env.ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({ model: MODEL, max_tokens: 1500, system: SYSTEM, tools: toolSpecs(), messages }),
-    signal: AbortSignal.timeout(40000),
-  })
+// Gemini rejects an OBJECT schema with empty properties, so no-arg tools omit "parameters".
+function geminiTools() {
+  return [{
+    functionDeclarations: toolSpecs().map(t => {
+      const hasProps = Object.keys(t.input_schema?.properties || {}).length > 0
+      return hasProps
+        ? { name: t.name, description: t.description, parameters: t.input_schema }
+        : { name: t.name, description: t.description }
+    }),
+  }]
+}
+
+async function callModel(contents) {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents,
+        tools: geminiTools(),
+        generationConfig: { maxOutputTokens: 1500, temperature: 0.2 },
+      }),
+      signal: AbortSignal.timeout(40000),
+    }
+  )
   if (!res.ok) {
     const t = await res.text().catch(() => '')
     throw new Error(`Model API ${res.status}: ${t.slice(0, 200)}`)
@@ -51,9 +68,9 @@ export async function POST(req) {
   const rl = await rateLimit(req, { limit: 8, windowMs: 60_000 })
   if (!rl.ok) return rl.response
 
-  if (!process.env.ANTHROPIC_API_KEY) {
+  if (!process.env.GEMINI_API_KEY) {
     return NextResponse.json(
-      { error: 'Assistant is not configured yet (missing ANTHROPIC_API_KEY on the server).' },
+      { error: 'Assistant is not configured yet (missing GEMINI_API_KEY on the server).' },
       { status: 503 }
     )
   }
@@ -66,7 +83,7 @@ export async function POST(req) {
   const history = incoming
     .filter(m => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
     .slice(-MAX_HISTORY)
-    .map(m => ({ role: m.role, content: m.content.slice(0, 2000) }))
+    .map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content.slice(0, 2000) }] }))
 
   if (!history.length || history[history.length - 1].role !== 'user') {
     return NextResponse.json({ error: 'A user message is required' }, { status: 400 })
@@ -77,27 +94,35 @@ export async function POST(req) {
     ip: req.headers.get('x-forwarded-for') || 'agent',
   }
 
-  const conversation = [...history]
+  const contents = [...history]
   const steps = []
 
   try {
     for (let i = 0; i < MAX_STEPS; i++) {
-      const msg = await callModel(conversation)
-      conversation.push({ role: 'assistant', content: msg.content })
+      const data = await callModel(contents)
+      const content = data?.candidates?.[0]?.content
+      const parts = content?.parts || []
+      if (!parts.length) {
+        const why = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || 'empty response'
+        return NextResponse.json({ reply: `No answer produced (${why}).`, steps })
+      }
+      // Keep the model's turn exactly as returned (preserves any thought signatures).
+      contents.push({ role: 'model', parts })
 
-      const toolUses = (msg.content || []).filter(b => b.type === 'tool_use')
-      if (!toolUses.length) {
-        const reply = (msg.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+      const calls = parts.filter(p => p.functionCall)
+      if (!calls.length) {
+        const reply = parts.filter(p => p.text).map(p => p.text).join('\n').trim()
         return NextResponse.json({ reply: reply || 'No answer produced.', steps })
       }
 
-      const results = []
-      for (const use of toolUses) {
-        const out = await runTool(use.name, use.input, ctx)
-        steps.push({ tool: use.name, input: use.input, ok: out.ok })
-        results.push({ type: 'tool_result', tool_use_id: use.id, content: out.content, is_error: !out.ok })
+      const responses = []
+      for (const p of calls) {
+        const { name, args } = p.functionCall
+        const out = await runTool(name, args, ctx)
+        steps.push({ tool: name, input: args, ok: out.ok })
+        responses.push({ functionResponse: { name, response: out.ok ? { result: out.content } : { error: out.content } } })
       }
-      conversation.push({ role: 'user', content: results })
+      contents.push({ role: 'user', parts: responses })
     }
     return NextResponse.json({
       reply: 'I hit my step limit before finishing. Try a narrower question.',
